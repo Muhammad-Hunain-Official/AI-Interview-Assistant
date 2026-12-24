@@ -1,6 +1,7 @@
 
 import os
 import uuid
+import random
 import logging
 from datetime import datetime, timezone
 from typing import Optional
@@ -39,8 +40,6 @@ llm = ChatGoogleGenerativeAI(
     temperature=0.2,
 )
 
-# Supabase is optional for interview operation.
-# If connection fails, the interview can still continue.
 supabase = None
 
 if SUPABASE_URL and SUPABASE_KEY:
@@ -89,14 +88,39 @@ BASIC_QUESTIONS = [
     "What are your technical skills?",
 ]
 
+
 MODULE_QUESTIONS = {
+
+    # -----------------------------------------------
+    # AI ENGINEER - 20 QUESTIONS
+    # -----------------------------------------------
+
     "AI Engineer": [
         "What is the difference between RAG and fine-tuning?",
         "How does a Transformer architecture handle long-range dependencies?",
         "What is the vanishing gradient problem in deep neural networks?",
         "How does an embedding model convert text into vector representations?",
         "What is the difference between an AI agent and a traditional LLM-based chatbot?",
+        "How does the attention mechanism work in Transformer models?",
+        "What is the difference between dense and sparse vector retrieval?",
+        "How does cosine similarity measure semantic similarity between embeddings?",
+        "What is the role of chunking in a RAG pipeline?",
+        "How does a vector database differ from a traditional relational database?",
+        "What is the difference between supervised and self-supervised learning?",
+        "How does LoRA reduce the computational cost of fine-tuning?",
+        "What is hallucination in LLMs, and how can it be reduced?",
+        "How does temperature affect the output of a language model?",
+        "What is the difference between function calling and tool calling in AI agents?",
+        "How does an AI agent decide which tool to execute?",
+        "What is the difference between precision and recall in information retrieval?",
+        "What is prompt injection, and why is it a security concern for AI applications?",
+        "How would you evaluate the performance of a RAG-based application?",
+        "What are the major challenges when deploying LLM applications in production?"
     ],
+
+    # -----------------------------------------------
+    # DATA SCIENCE - 20 QUESTIONS
+    # -----------------------------------------------
 
     "Data Science": [
         "What is the difference between L1 and L2 regularization?",
@@ -104,7 +128,26 @@ MODULE_QUESTIONS = {
         "What is the difference between bagging and boosting?",
         "How does Principal Component Analysis reduce dimensionality?",
         "What is the difference between precision, recall, and F1-score?",
+        "What is the bias-variance tradeoff in machine learning?",
+        "How does cross-validation help evaluate a machine learning model?",
+        "What is the difference between feature selection and feature extraction?",
+        "How does gradient descent optimize model parameters?",
+        "What is the difference between classification and regression?",
+        "How does an ensemble learning method improve prediction accuracy?",
+        "What is data leakage, and how can it affect model evaluation?",
+        "How would you handle missing values in a large dataset?",
+        "What is the difference between normalization and standardization?",
+        "How does the Random Forest algorithm make predictions?",
+        "What is the purpose of a confusion matrix?",
+        "How does K-Means clustering determine its clusters?",
+        "What is the difference between parametric and non-parametric models?",
+        "How would you detect and handle outliers in a dataset?",
+        "What factors would you consider when selecting a machine learning algorithm?"
     ],
+
+    # -----------------------------------------------
+    # CYBER SECURITY - 20 QUESTIONS
+    # -----------------------------------------------
 
     "Cyber Security": [
         "What is the difference between symmetric and asymmetric encryption?",
@@ -112,7 +155,26 @@ MODULE_QUESTIONS = {
         "How does a SQL injection vulnerability occur?",
         "What is the difference between hashing and encryption?",
         "What is the principle of least privilege in cybersecurity?",
+        "What is the difference between authentication and authorization?",
+        "How does a Man-in-the-Middle attack compromise communication?",
+        "What is the role of a firewall in network security?",
+        "What is the difference between TCP and UDP from a security perspective?",
+        "How does a Public Key Infrastructure (PKI) work?",
+        "What is a zero-day vulnerability?",
+        "How does multi-factor authentication improve account security?",
+        "What is the difference between vulnerability assessment and penetration testing?",
+        "What is the purpose of digital certificates?",
+        "How does a Distributed Denial-of-Service attack affect a system?",
+        "What is the difference between black-box and white-box security testing?",
+        "What is the role of SIEM in security monitoring?",
+        "How does cross-site scripting (XSS) affect web applications?",
+        "What is the principle of defense in depth?",
+        "How would you approach identifying security weaknesses in an application?"
     ],
+
+    # -----------------------------------------------
+    # GAMING & ANIMATION - 20 QUESTIONS
+    # -----------------------------------------------
 
     "Gaming & Animation": [
         "What is the difference between forward and inverse kinematics?",
@@ -120,8 +182,25 @@ MODULE_QUESTIONS = {
         "What is the purpose of Level of Detail (LOD) in game development?",
         "What is the difference between rigid body and soft body physics?",
         "What is the difference between skeletal animation and blend shapes?",
+        "How does a game engine handle collision detection?",
+        "What is the difference between frame rate and frame time?",
+        "How does a physics engine simulate realistic object movement?",
+        "What is the role of shaders in computer graphics?",
+        "What is the difference between vertex and fragment shaders?",
+        "How does texture mapping improve the visual appearance of 3D objects?",
+        "What is the difference between local space and world space transformations?",
+        "How does occlusion culling improve game performance?",
+        "What is the purpose of a game loop?",
+        "How does procedural generation work in game development?",
+        "What is the difference between keyframe animation and motion capture?",
+        "How does skeletal rigging work in 3D character animation?",
+        "What is the role of a scene graph in a game engine?",
+        "How does inverse kinematics help create realistic character movement?",
+        "What techniques can be used to optimize a 3D game for real-time performance?"
     ],
 }
+
+QUESTIONS_PER_INTERVIEW = 8
 
 PROJECT_QUESTION = (
     "Tell me about a project in this field that you are particularly proud of."
@@ -135,12 +214,22 @@ MAX_PROJECT_FOLLOWUPS = 2
 # =====================================================
 
 class AnswerEvaluation(BaseModel):
+
     relevant: bool = Field(
         description="Whether the answer meaningfully addresses the question."
     )
 
     abusive: bool = Field(
         description="Whether the answer contains abusive or inappropriate language."
+    )
+
+    has_project: bool = Field(
+        default=True,
+        description=(
+            "For project-stage answers only: False if the candidate "
+            "clearly indicates that they have no project or have never "
+            "worked on any project. True if they describe an actual project."
+        )
     )
 
     follow_up_question: str = Field(
@@ -153,6 +242,7 @@ evaluator = llm.with_structured_output(AnswerEvaluation)
 
 
 def evaluate_answer(question: str, answer: str, stage: str):
+
     prompt = f"""
 You are evaluating a candidate's answer in a professional interview.
 
@@ -164,7 +254,8 @@ Question:
 Candidate answer:
 {answer}
 
-Rules:
+GENERAL RULES:
+
 1. relevant=True only if the answer meaningfully addresses the question.
 2. Random words and unrelated answers are irrelevant.
 3. Short but meaningful answers can be relevant.
@@ -175,6 +266,32 @@ Rules:
 8. If irrelevant, leave follow_up_question empty.
 9. Never ask the same question again.
 10. Keep the evaluation professional.
+
+PROJECT DETECTION RULES:
+
+11. When stage is "project", carefully identify whether the candidate
+actually has a project.
+
+12. If the candidate explicitly says they have no project, have never
+created a project, have not worked on any project, or have no
+project experience, set has_project=False.
+
+13. Examples:
+- I don't have any project.
+- I haven't made a project yet.
+- I have no project experience.
+- I haven't worked on any project.
+- No, I haven't built anything yet.
+
+14. If has_project=False:
+- Do not generate any follow-up question.
+- Leave follow_up_question empty.
+- Do not ask about their role or contribution.
+- Do not ask about project challenges.
+
+15. If the candidate describes an actual project, set has_project=True.
+
+16. For all stages other than "project", keep has_project=True.
 """
 
     try:
@@ -182,8 +299,10 @@ Rules:
             SystemMessage(content=prompt),
             HumanMessage(content=answer),
         ])
+
     except Exception:
         logger.exception("Gemini answer evaluation failed.")
+
         raise HTTPException(
             status_code=502,
             detail="AI evaluation failed. Please try submitting your answer again."
@@ -195,6 +314,7 @@ Rules:
 # =====================================================
 
 def db_insert_interview(interview_id, candidate_name, category):
+
     if supabase is None:
         return False
 
@@ -208,11 +328,13 @@ def db_insert_interview(interview_id, candidate_name, category):
         }).execute()
 
         logger.info("Interview saved: %s", interview_id)
+
         return True
 
     except Exception:
         logger.exception("Could not save interview to Supabase.")
         return False
+
 
 def db_save_answer(
     interview_id,
@@ -221,6 +343,7 @@ def db_save_answer(
     relevant,
     attempt_number=1,
 ):
+
     if supabase is None:
         return False
 
@@ -235,13 +358,16 @@ def db_save_answer(
         }).execute()
 
         logger.info("Answer saved for interview: %s", interview_id)
+
         return True
 
     except Exception:
         logger.exception("Could not save answer to Supabase.")
         return False
 
+
 def db_update_status(interview_id, status):
+
     if supabase is None:
         return False
 
@@ -269,13 +395,21 @@ def db_update_status(interview_id, status):
 # =====================================================
 
 class Session:
+
     def __init__(self, category, candidate_name, interview_id):
+
         self.category = category
         self.candidate_name = candidate_name
         self.interview_id = interview_id
 
         self.basic_index = 1
         self.module_index = 0
+
+        # Select 8 unique random questions per interview.
+        self.module_questions = random.sample(
+            MODULE_QUESTIONS[category],
+            QUESTIONS_PER_INTERVIEW
+        )
 
         self.stage = "basic"
         self.project_followups = 0
@@ -292,21 +426,25 @@ sessions = {}
 # =====================================================
 
 class StartRequest(BaseModel):
+
     category: str
     answer: str = Field(min_length=1)
 
 
 class AnswerRequest(BaseModel):
+
     session_id: str
     answer: str = Field(min_length=1)
 
 
 class StartResponse(BaseModel):
+
     session_id: str
     question: str
 
 
 class AnswerResponse(BaseModel):
+
     question: Optional[str] = None
     completed: bool = False
 
@@ -316,6 +454,7 @@ class AnswerResponse(BaseModel):
 # =====================================================
 
 def get_feedback(evaluation):
+
     if evaluation.abusive:
         return (
             "Please keep your responses professional. "
@@ -332,13 +471,15 @@ def get_feedback(evaluation):
 
 
 def add_feedback(question, feedback):
+
     if feedback:
         return f"{feedback}\n\n{question}"
+
     return question
 
 
 def save_answer(session, question, answer, relevant):
-    # Database errors do not stop the interview.
+
     db_save_answer(
         session.interview_id,
         question,
@@ -349,26 +490,33 @@ def save_answer(session, question, answer, relevant):
 
 
 def get_next_basic_question(session):
+
     session.basic_index += 1
 
     if session.basic_index < len(BASIC_QUESTIONS):
+
         session.current_question = BASIC_QUESTIONS[session.basic_index]
+
         return session.current_question
 
     session.stage = "module"
     session.module_index = 0
-    session.current_question = MODULE_QUESTIONS[session.category][0]
+
+    session.current_question = session.module_questions[0]
 
     return session.current_question
 
 
 def get_next_module_question(session):
+
     session.module_index += 1
 
-    questions = MODULE_QUESTIONS[session.category]
+    questions = session.module_questions
 
     if session.module_index < len(questions):
+
         session.current_question = questions[session.module_index]
+
         return session.current_question
 
     session.stage = "project"
@@ -378,6 +526,7 @@ def get_next_module_question(session):
 
 
 def complete_session(session):
+
     if not session.completed:
         db_update_status(session.interview_id, "completed")
 
@@ -398,6 +547,7 @@ def complete_session(session):
 
 @app.get("/api/health")
 def health_check():
+
     return {
         "status": "ok",
         "database_configured": supabase is not None,
@@ -410,16 +560,19 @@ def health_check():
 
 @app.post("/api/interview/start", response_model=StartResponse)
 def start_interview(request: StartRequest):
+
     category = request.category.strip()
     candidate_name = request.answer.strip()
 
     if category not in MODULE_QUESTIONS:
+
         raise HTTPException(
             status_code=400,
             detail="Invalid interview category."
         )
 
     if not candidate_name:
+
         raise HTTPException(
             status_code=400,
             detail="Please provide your name."
@@ -427,7 +580,6 @@ def start_interview(request: StartRequest):
 
     interview_id = str(uuid.uuid4())
 
-    # Best-effort database saving. Never block interview startup.
     db_insert_interview(
         interview_id,
         candidate_name,
@@ -449,6 +601,12 @@ def start_interview(request: StartRequest):
 
     sessions[interview_id] = session
 
+    logger.info(
+        "Interview started: category=%s, session=%s",
+        category,
+        interview_id
+    )
+
     return StartResponse(
         session_id=interview_id,
         question=session.current_question,
@@ -461,15 +619,18 @@ def start_interview(request: StartRequest):
 
 @app.post("/api/interview/answer", response_model=AnswerResponse)
 def submit_answer(request: AnswerRequest):
+
     session = sessions.get(request.session_id)
 
     if not session:
+
         raise HTTPException(
             status_code=404,
             detail="Interview session not found. Please start again."
         )
 
     if session.completed:
+
         return AnswerResponse(
             question=None,
             completed=True,
@@ -487,6 +648,7 @@ def submit_answer(request: AnswerRequest):
     # -----------------------------------------------
 
     if session.stage == "basic":
+
         evaluation = evaluate_answer(
             current_question,
             answer,
@@ -501,6 +663,7 @@ def submit_answer(request: AnswerRequest):
         )
 
         feedback = get_feedback(evaluation)
+
         next_question = get_next_basic_question(session)
 
         return AnswerResponse(
@@ -513,6 +676,7 @@ def submit_answer(request: AnswerRequest):
     # -----------------------------------------------
 
     if session.stage == "module":
+
         evaluation = evaluate_answer(
             current_question,
             answer,
@@ -527,6 +691,7 @@ def submit_answer(request: AnswerRequest):
         )
 
         feedback = get_feedback(evaluation)
+
         next_question = get_next_module_question(session)
 
         return AnswerResponse(
@@ -539,6 +704,7 @@ def submit_answer(request: AnswerRequest):
     # -----------------------------------------------
 
     if session.stage == "project":
+
         evaluation = evaluate_answer(
             current_question,
             answer,
@@ -552,11 +718,29 @@ def submit_answer(request: AnswerRequest):
             evaluation.relevant,
         )
 
+        # Candidate has no project.
+        # Complete interview without follow-ups.
+
+        if not evaluation.has_project:
+
+            session.completed = True
+
+            closing_message = complete_session(session)
+
+            return AnswerResponse(
+                question=(
+                    "Okay, no problem! Thank you for your time.\n\n"
+                    + closing_message
+                ),
+                completed=True,
+            )
+
         feedback = get_feedback(evaluation)
 
         follow_up = evaluation.follow_up_question.strip()
 
         if not follow_up:
+
             follow_up = (
                 "What was your specific role and contribution "
                 "in this project?"
@@ -576,6 +760,7 @@ def submit_answer(request: AnswerRequest):
     # -----------------------------------------------
 
     if session.stage == "project_followup":
+
         evaluation = evaluate_answer(
             current_question,
             answer,
@@ -592,6 +777,7 @@ def submit_answer(request: AnswerRequest):
         feedback = get_feedback(evaluation)
 
         if session.project_followups >= MAX_PROJECT_FOLLOWUPS:
+
             closing_message = complete_session(session)
 
             return AnswerResponse(
@@ -602,6 +788,7 @@ def submit_answer(request: AnswerRequest):
         follow_up = evaluation.follow_up_question.strip()
 
         if not follow_up:
+
             follow_up = (
                 "What was the biggest challenge you faced "
                 "while working on this project?"
@@ -629,10 +816,13 @@ def submit_answer(request: AnswerRequest):
 
 @app.delete("/api/interview/{session_id}")
 def delete_interview(session_id: str):
+
     session = sessions.get(session_id)
 
     if session:
+
         if not session.completed:
+
             db_update_status(
                 session.interview_id,
                 "abandoned",

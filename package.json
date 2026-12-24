@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@ai-sdk/google": "^4.0.148"
+  }
+}
