@@ -1,8 +1,11 @@
+
 fastapi
 uvicorn[standard]
 python-dotenv
 pydantic
 sqlalchemy
 supabase
+langchain-google-genai
+langchain-core
 google-generativeai
 python-multipart
